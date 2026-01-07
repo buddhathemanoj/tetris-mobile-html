@@ -13,8 +13,8 @@
     body{font-family:'Plus Jakarta Sans',sans-serif;background:linear-gradient(135deg,var(--bg1),var(--bg2));-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
     .glass{background:rgba(255,255,255,0.7);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(15,23,42,0.04)}
     canvas{image-rendering:pixelated}
-    /* Make sure touch buttons are big enough */
-    .touch-btn{height:48px;min-width:48px}
+    /* Make sure touch buttons are big enough and prevent scroll during interaction */
+    .touch-btn{height:48px;min-width:48px;touch-action:none}
   </style>
 </head>
 <body class="min-h-screen flex items-center justify-center p-4">
@@ -72,182 +72,79 @@
   </div>
 
   <script>
-    // Tetris single-file implementation (mobile-first)
-    const COLS = 10; const ROWS = 20; const BLOCK = 20; // block pixel size
+    // Tetris single-file implementation (mobile-first) with robust pointer events
+    const COLS = 10; const ROWS = 20; const BLOCK = 20;
     const canvas = document.getElementById('game');
     const ctx = canvas.getContext('2d');
     const nextCanvas = document.getElementById('next');
     const nctx = nextCanvas.getContext('2d');
     canvas.width = COLS * BLOCK; canvas.height = ROWS * BLOCK;
 
-    // Colors
     const COLORS = ['#00000000','#60a5fa','#f97316','#a78bfa','#34d399','#f43f5e','#f59e0b','#60a5fa'];
+    const SHAPES = [[],[[1,1,1,1]],[[2,2],[2,2]],[[0,3,0],[3,3,3]],[[0,4,4],[4,4,0]],[[5,5,0],[0,5,5]],[[6,0,0],[6,6,6]]];
 
-    // Tetromino shapes
-    const SHAPES = [
-      [],
-      [[1,1,1,1]], // I
-      [[2,2],[2,2]], // O
-      [[0,3,0],[3,3,3]], // T
-      [[0,4,4],[4,4,0]], // S
-      [[5,5,0],[0,5,5]], // Z
-      [[6,0,0],[6,6,6]]  // L (we'll also mirror L)
-    ];
-
-    function rotate(matrix){
-      const m = matrix.map((r,i)=>matrix.map(col=>col[i]));
-      return m.map(row=>row.reverse());
-    }
-
-    function createMatrix(w,h){
-      const m = [];
-      while(h--) m.push(new Array(w).fill(0));
-      return m;
-    }
+    function rotate(matrix){ const m = matrix.map((r,i)=>matrix.map(col=>col[i])); return m.map(row=>row.reverse()); }
+    function createMatrix(w,h){ const m=[]; while(h--) m.push(new Array(w).fill(0)); return m; }
 
     let arena = createMatrix(COLS, ROWS);
+    function collide(arena, piece){ const [m,o]=[piece.matrix,piece.pos]; for(let y=0;y<m.length;y++) for(let x=0;x<m[y].length;x++) if(m[y][x] && (arena[y+o.y] && arena[y+o.y][x+o.x])!==0) return true; return false; }
+    function merge(arena,piece){ piece.matrix.forEach((row,y)=>row.forEach((val,x)=>{ if(val) arena[y+piece.pos.y][x+piece.pos.x]=val; })); }
+    function clearLines(){ outer: for(let y=ROWS-1;y>=0;y--){ for(let x=0;x<COLS;x++){ if(arena[y][x]===0) continue outer; } const row = arena.splice(y,1)[0].fill(0); arena.unshift(row); y++; score+=10; } }
 
-    function collide(arena, piece){
-      const [m, o] = [piece.matrix, piece.pos];
-      for(let y=0;y<m.length;y++){
-        for(let x=0;x<m[y].length;x++){
-          if(m[y][x] && (arena[y+o.y] && arena[y+o.y][x+o.x]) !== 0) return true;
-        }
-      }
-      return false;
-    }
+    function draw(){ ctx.clearRect(0,0,canvas.width,canvas.height); ctx.fillStyle='rgba(15,23,42,0.04)'; for(let x=0;x<COLS;x++) for(let y=0;y<ROWS;y++) ctx.fillRect(x*BLOCK+1,y*BLOCK+1,BLOCK-2,BLOCK-2); drawMatrix(arena,{x:0,y:0}); drawMatrix(player.matrix, player.pos); }
+    function drawMatrix(matrix, offset){ matrix.forEach((row,y)=>row.forEach((val,x)=>{ if(val){ ctx.fillStyle=COLORS[val]||'#000'; ctx.fillRect((x+offset.x)*BLOCK,(y+offset.y)*BLOCK,BLOCK-1,BLOCK-1); ctx.fillStyle='rgba(0,0,0,0.08)'; ctx.fillRect((x+offset.x)*BLOCK+2,(y+offset.y)*BLOCK+2,BLOCK-5,BLOCK-8); } })); }
+    function drawNext(matrix){ nctx.clearRect(0,0,nextCanvas.width,nextCanvas.height); const scale=16; matrix.forEach((row,y)=>row.forEach((val,x)=>{ if(val){ nctx.fillStyle=COLORS[val]; nctx.fillRect(x*scale+8,y*scale+8,scale-2,scale-2); } })); }
 
-    function merge(arena, piece){
-      piece.matrix.forEach((row,y)=>{row.forEach((val,x)=>{if(val) arena[y+piece.pos.y][x+piece.pos.x]=val;})});
-    }
-
-    function clearLines(){
-      outer: for(let y=ROWS-1;y>=0;y--){
-        for(let x=0;x<COLS;x++){
-          if(arena[y][x]===0) continue outer;
-        }
-        const row = arena.splice(y,1)[0].fill(0);
-        arena.unshift(row);
-        y++;
-        score += 10;
-      }
-    }
-
-    function draw(){
-      ctx.fillStyle = '#0f172a00';
-      ctx.fillRect(0,0,canvas.width,canvas.height);
-
-      // background grid
-      ctx.fillStyle='rgba(15,23,42,0.04)';
-      for(let x=0;x<COLS;x++) for(let y=0;y<ROWS;y++) ctx.fillRect(x*BLOCK+1,y*BLOCK+1,BLOCK-2,BLOCK-2);
-
-      drawMatrix(arena,{x:0,y:0});
-      drawMatrix(player.matrix, player.pos);
-    }
-
-    function drawMatrix(matrix, offset){
-      matrix.forEach((row,y)=>{
-        row.forEach((val,x)=>{
-          if(val){
-            ctx.fillStyle = COLORS[val] || '#000';
-            ctx.fillRect((x+offset.x)*BLOCK, (y+offset.y)*BLOCK, BLOCK-1, BLOCK-1);
-            // subtle inner shadow
-            ctx.fillStyle='rgba(0,0,0,0.08)';
-            ctx.fillRect((x+offset.x)*BLOCK+2, (y+offset.y)*BLOCK+2, BLOCK-5, BLOCK-8);
-          }
-        });
-      });
-    }
-
-    function drawNext(matrix){
-      nctx.clearRect(0,0,nextCanvas.width,nextCanvas.height);
-      const size = matrix[0].length;
-      const scale = 16;
-      nctx.scale(1,1);
-      matrix.forEach((row,y)=>row.forEach((val,x)=>{if(val){nctx.fillStyle=COLORS[val];nctx.fillRect(x*scale+8,y*scale+8,scale-2,scale-2)}}));
-    }
-
-    function randomPiece(){
-      const id = Math.floor(Math.random()* (SHAPES.length-1))+1;
-      const matrix = SHAPES[id].map(r=>r.slice());
-      // for L and mirrored shapes, randomly mirror
-      if(id===7 && Math.random()>0.5) matrix.forEach(row=>row.reverse());
-      return {matrix, id};
-    }
+    function randomPiece(){ const id = Math.floor(Math.random()*(SHAPES.length-1))+1; const matrix = SHAPES[id].map(r=>r.slice()); if(id===7 && Math.random()>0.5) matrix.forEach(r=>r.reverse()); return {matrix,id}; }
 
     let player = {pos:{x:3,y:0}, matrix:randomPiece().matrix};
-    let next = randomPiece().matrix;
-    let dropCounter=0; let dropInterval=800; let lastTime=0; let paused=false; let score=0;
+    let next = randomPiece().matrix; let dropCounter=0, dropInterval=800, lastTime=0, paused=false, score=0;
 
-    function playerReset(){
-      player.matrix = next; next = randomPiece().matrix; player.pos.y=0; player.pos.x= Math.floor(COLS/2)-Math.floor(player.matrix[0].length/2);
-      if(collide(arena, player)){arena = createMatrix(COLS, ROWS); score=0;}
-    }
-
-    function playerMove(dir){ player.pos.x += dir; if(collide(arena, player)) player.pos.x -= dir; }
-
-    function playerRotate(){
-      const pos = player.pos.x;
-      let offset=1;
-      player.matrix = rotate(player.matrix);
-      while(collide(arena, player)){
-        player.pos.x += offset; offset = -(offset + (offset>0?1:-1));
-        if(offset>player.matrix[0].length){ player.matrix = rotate(player.matrix); player.matrix = rotate(player.matrix); player.matrix = rotate(player.matrix); player.pos.x = pos; return; }
-      }
-    }
-
-    function playerDrop(){ player.pos.y++; if(collide(arena, player)){ player.pos.y--; merge(arena, player); clearLines(); playerReset(); updateScore(); }}
-
-    function hardDrop(){ while(!collide(arena, player)){ player.pos.y++; } player.pos.y--; merge(arena, player); clearLines(); playerReset(); updateScore(); }
-
+    function playerReset(){ player.matrix = next; next = randomPiece().matrix; player.pos.y=0; player.pos.x = Math.floor(COLS/2)-Math.floor(player.matrix[0].length/2); if(collide(arena,player)){ arena=createMatrix(COLS,ROWS); score=0;} }
+    function playerMove(dir){ player.pos.x += dir; if(collide(arena,player)) player.pos.x -= dir; }
+    function playerRotate(){ const pos = player.pos.x; let offset=1; player.matrix = rotate(player.matrix); while(collide(arena,player)){ player.pos.x += offset; offset = -(offset + (offset>0?1:-1)); if(offset>player.matrix[0].length){ player.matrix = rotate(player.matrix); player.matrix = rotate(player.matrix); player.matrix = rotate(player.matrix); player.pos.x = pos; return; } } }
+    function playerDrop(){ player.pos.y++; if(collide(arena,player)){ player.pos.y--; merge(arena,player); clearLines(); playerReset(); updateScore(); } }
+    function hardDrop(){ while(!collide(arena,player)){ player.pos.y++; } player.pos.y--; merge(arena,player); clearLines(); playerReset(); updateScore(); }
     function updateScore(){ document.getElementById('score').innerText = score; }
 
-    function update(time=0){
-      if(paused){ draw(); requestAnimationFrame(update); return; }
-      const delta = time - lastTime; lastTime = time; dropCounter += delta;
-      if(dropCounter > dropInterval){ player.pos.y++; if(collide(arena, player)){ player.pos.y--; merge(arena, player); clearLines(); playerReset(); updateScore(); } dropCounter = 0; }
-      draw(); drawNext(next);
-      requestAnimationFrame(update);
+    function update(time=0){ if(paused){ draw(); requestAnimationFrame(update); return; } const delta = time - lastTime; lastTime = time; dropCounter += delta; if(dropCounter > dropInterval){ player.pos.y++; if(collide(arena,player)){ player.pos.y--; merge(arena,player); clearLines(); playerReset(); updateScore(); } dropCounter = 0; } draw(); drawNext(next); requestAnimationFrame(update); }
+
+    // Keyboard controls
+    document.addEventListener('keydown', e=>{ if(e.key==='ArrowLeft') playerMove(-1); if(e.key==='ArrowRight') playerMove(1); if(e.key==='ArrowDown'){ playerDrop(); score++; } if(e.key==='ArrowUp') playerRotate(); if(e.key===' ') hardDrop(); if(e.key==='p') togglePause(); });
+
+    // Robust pointer/touch handlers
+    function addPressHandler(el, onPress, options={holdInterval:0}){
+      let timer=null;
+      const start = (e)=>{ if(e.cancelable) e.preventDefault(); onPress(); if(options.holdInterval && !timer) timer = setInterval(onPress, options.holdInterval); };
+      const end = (e)=>{ if(e.cancelable) e.preventDefault(); if(timer){ clearInterval(timer); timer=null; } };
+      el.addEventListener('pointerdown', start, {passive:false});
+      el.addEventListener('pointerup', end, {passive:false});
+      el.addEventListener('pointercancel', end, {passive:false});
+      // fallback for older mobile
+      el.addEventListener('touchstart', start, {passive:false});
+      el.addEventListener('touchend', end, {passive:false});
     }
 
-    // Controls
-    document.addEventListener('keydown', e=>{
-      if(e.key === 'ArrowLeft') playerMove(-1);
-      if(e.key === 'ArrowRight') playerMove(1);
-      if(e.key === 'ArrowDown') { playerDrop(); score++; }
-      if(e.key === 'ArrowUp') playerRotate();
-      if(e.key === ' ') hardDrop();
-      if(e.key === 'p') togglePause();
-    });
-
-    // Touch controls with simple tap handlers
     const leftBtn = document.getElementById('leftBtn');
     const rightBtn = document.getElementById('rightBtn');
     const rotateBtn = document.getElementById('rotateBtn');
     const dropBtn = document.getElementById('dropBtn');
 
-    leftBtn.addEventListener('touchstart', e=>{e.preventDefault(); playerMove(-1);});
-    rightBtn.addEventListener('touchstart', e=>{e.preventDefault(); playerMove(1);});
-    rotateBtn.addEventListener('touchstart', e=>{e.preventDefault(); playerRotate();});
+    addPressHandler(leftBtn, ()=>playerMove(-1), {holdInterval:300});
+    addPressHandler(rightBtn, ()=>playerMove(1), {holdInterval:300});
+    addPressHandler(rotateBtn, ()=>playerRotate());
+    addPressHandler(dropBtn, ()=>{ player.pos.y++; if(collide(arena,player)){ player.pos.y--; merge(arena,player); clearLines(); playerReset(); updateScore(); } }, {holdInterval:80});
 
-    // Hold drop for faster fall
-    let dropTimer=null;
-    dropBtn.addEventListener('touchstart', e=>{e.preventDefault(); dropTimer = setInterval(()=>{ player.pos.y++; if(collide(arena, player)){ player.pos.y--; merge(arena, player); clearLines(); playerReset(); updateScore(); }}, 80);});
-    dropBtn.addEventListener('touchend', e=>{e.preventDefault(); clearInterval(dropTimer); dropTimer=null;});
-
-    // Buttons
     document.getElementById('btnPause').addEventListener('click', togglePause);
-    document.getElementById('btnRestart').addEventListener('click', ()=>{arena = createMatrix(COLS, ROWS); playerReset(); score=0; updateScore();});
+    document.getElementById('btnRestart').addEventListener('click', ()=>{ arena = createMatrix(COLS,ROWS); playerReset(); score=0; updateScore(); });
 
     function togglePause(){ paused = !paused; document.getElementById('btnPause').innerText = paused ? 'Resume' : 'Pause'; }
 
-    // Initialize
     playerReset(); updateScore(); update();
 
-    // Resize for high-DPI mobile displays
+    // High DPI fix
     function fixDPI(){ const dpr = window.devicePixelRatio || 1; const w = COLS * BLOCK; const h = ROWS * BLOCK; canvas.width = w * dpr; canvas.height = h * dpr; canvas.style.width = w + 'px'; canvas.style.height = h + 'px'; ctx.setTransform(dpr,0,0,dpr,0,0); nctx.setTransform(dpr,0,0,dpr,0,0);}    
     fixDPI(); window.addEventListener('resize', fixDPI);
-
   </script>
 </body>
 </html>
