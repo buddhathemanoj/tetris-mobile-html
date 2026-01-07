@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
   <title>Tetris — Mobile</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
@@ -11,14 +11,20 @@
     :root{--bg1:#eef2ff;--bg2:#fdf8ff}
     html,body{height:100%}
     body{font-family:'Plus Jakarta Sans',sans-serif;background:linear-gradient(135deg,var(--bg1),var(--bg2));-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
-    .glass{background:rgba(255,255,255,0.7);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(15,23,42,0.04)}
+    .glass{background:rgba(255,255,255,0.72);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(15,23,42,0.04)}
     canvas{image-rendering:pixelated}
-    /* Make sure touch buttons are big enough and prevent scroll during interaction */
     .touch-btn{height:48px;min-width:48px;touch-action:none}
+    /* Responsive layout: stack controls under game on small screens */
+    @media (max-width: 640px){
+      .game-layout{flex-direction:column}
+      .side-panel{width:100%}
+      .controls-row{flex-direction:row}
+      .controls-row > button{flex:1}
+    }
   </style>
 </head>
 <body class="min-h-screen flex items-center justify-center p-4">
-  <div class="glass w-full max-w-md rounded-3xl shadow-2xl shadow-indigo-500/10 p-4">
+  <div class="glass w-full max-w-2xl rounded-3xl shadow-2xl shadow-indigo-500/10 p-4">
     <div class="flex items-center justify-between mb-3">
       <div class="flex items-center gap-3">
         <div class="w-12 h-12 rounded-2xl flex items-center justify-center bg-gradient-to-tr from-indigo-600 to-purple-600 text-white shadow-lg shadow-indigo-500/20">
@@ -26,7 +32,7 @@
         </div>
         <div>
           <h1 class="text-lg font-bold tracking-tight text-slate-900">Tetris — Mobile</h1>
-          <p class="text-xs text-slate-500">Touch & keyboard playable — single-file HTML</p>
+          <p class="text-xs text-slate-500">Responsive, Touch & Keyboard playable — single-file HTML</p>
         </div>
       </div>
       <div class="text-right">
@@ -35,14 +41,15 @@
       </div>
     </div>
 
-    <div class="flex gap-4">
+    <div class="flex gap-4 game-layout">
       <div class="flex-1 flex items-center justify-center">
-        <div id="gameWrap" class="relative">
-          <canvas id="game" width="240" height="400" class="rounded-lg border border-slate-100 shadow-lg"></canvas>
+        <div id="gameWrap" class="relative w-full max-w-md">
+          <canvas id="game" class="rounded-lg border border-slate-100 shadow-lg block mx-auto"></canvas>
           <div id="overlay" class="absolute inset-0 flex items-center justify-center pointer-events-none"></div>
         </div>
       </div>
-      <div class="w-28 flex flex-col items-center gap-3">
+
+      <div class="side-panel w-44 flex flex-col items-center gap-3">
         <div class="glass w-full rounded-xl p-3 flex flex-col items-center">
           <div class="text-xs text-slate-500">Next</div>
           <canvas id="next" width="80" height="80" class="mt-2"></canvas>
@@ -53,7 +60,7 @@
     </div>
 
     <!-- Touch Controls -->
-    <div class="mt-4 flex items-center justify-between gap-2">
+    <div class="mt-4 flex items-center justify-between gap-2 controls-row">
       <button id="leftBtn" class="touch-btn glass flex-1 rounded-xl flex items-center justify-center text-slate-700">
         <i class="fa-solid fa-arrow-left"></i>
       </button>
@@ -68,17 +75,19 @@
       </button>
     </div>
 
-    <div class="mt-3 text-xs text-slate-500 text-center">Tip: Use arrows or touch controls. Hold drop for faster fall.</div>
+    <div class="mt-3 text-xs text-slate-500 text-center">Tip: Use arrows or touch controls. Rotate with rotate button, hold drop for faster fall.</div>
   </div>
 
   <script>
-    // Tetris single-file implementation (mobile-first) with robust pointer events
-    const COLS = 10; const ROWS = 20; const BLOCK = 20;
+    // Responsive Tetris: compute BLOCK based on available width so game scales to mobile
+    const COLS = 10, ROWS = 20;
+    let BLOCK = 20; // will be recalculated
+
+    const gameWrap = document.getElementById('gameWrap');
     const canvas = document.getElementById('game');
     const ctx = canvas.getContext('2d');
     const nextCanvas = document.getElementById('next');
     const nctx = nextCanvas.getContext('2d');
-    canvas.width = COLS * BLOCK; canvas.height = ROWS * BLOCK;
 
     const COLORS = ['#00000000','#60a5fa','#f97316','#a78bfa','#34d399','#f43f5e','#f59e0b','#60a5fa'];
     const SHAPES = [[],[[1,1,1,1]],[[2,2],[2,2]],[[0,3,0],[3,3,3]],[[0,4,4],[4,4,0]],[[5,5,0],[0,5,5]],[[6,0,0],[6,6,6]]];
@@ -112,6 +121,16 @@
     // Keyboard controls
     document.addEventListener('keydown', e=>{ if(e.key==='ArrowLeft') playerMove(-1); if(e.key==='ArrowRight') playerMove(1); if(e.key==='ArrowDown'){ playerDrop(); score++; } if(e.key==='ArrowUp') playerRotate(); if(e.key===' ') hardDrop(); if(e.key==='p') togglePause(); });
 
+    // Responsive sizing
+    function resizeGame(){ const wrap = gameWrap; const computedWidth = Math.min(wrap.clientWidth, 480); // cap max width
+      const block = Math.max(12, Math.floor(computedWidth / COLS)); BLOCK = block; const dpr = window.devicePixelRatio || 1; const w = COLS * BLOCK; const h = ROWS * BLOCK; canvas.style.width = w + 'px'; canvas.style.height = h + 'px'; canvas.width = w * dpr; canvas.height = h * dpr; ctx.setTransform(dpr,0,0,dpr,0,0);
+      // next canvas scale
+      const nextScale = Math.max(10, Math.floor((wrap.clientWidth/4)/4)); nextCanvas.width = 80 * dpr; nextCanvas.height = 80 * dpr; nctx.setTransform(dpr,0,0,dpr,0,0);
+    }
+    window.addEventListener('resize', ()=>{ resizeGame(); draw(); });
+    // initial
+    resizeGame();
+
     // Robust pointer/touch handlers
     function addPressHandler(el, onPress, options={holdInterval:0}){
       let timer=null;
@@ -120,7 +139,6 @@
       el.addEventListener('pointerdown', start, {passive:false});
       el.addEventListener('pointerup', end, {passive:false});
       el.addEventListener('pointercancel', end, {passive:false});
-      // fallback for older mobile
       el.addEventListener('touchstart', start, {passive:false});
       el.addEventListener('touchend', end, {passive:false});
     }
@@ -130,21 +148,18 @@
     const rotateBtn = document.getElementById('rotateBtn');
     const dropBtn = document.getElementById('dropBtn');
 
-    addPressHandler(leftBtn, ()=>playerMove(-1), {holdInterval:300});
-    addPressHandler(rightBtn, ()=>playerMove(1), {holdInterval:300});
-    addPressHandler(rotateBtn, ()=>playerRotate());
-    addPressHandler(dropBtn, ()=>{ player.pos.y++; if(collide(arena,player)){ player.pos.y--; merge(arena,player); clearLines(); playerReset(); updateScore(); } }, {holdInterval:80});
+    addPressHandler(leftBtn, ()=>{ playerMove(-1); }, {holdInterval:220});
+    addPressHandler(rightBtn, ()=>{ playerMove(1); }, {holdInterval:220});
+    addPressHandler(rotateBtn, ()=>{ playerRotate(); });
+    addPressHandler(dropBtn, ()=>{ player.pos.y++; if(collide(arena,player)){ player.pos.y--; merge(arena,player); clearLines(); playerReset(); updateScore(); } }, {holdInterval:60});
 
     document.getElementById('btnPause').addEventListener('click', togglePause);
     document.getElementById('btnRestart').addEventListener('click', ()=>{ arena = createMatrix(COLS,ROWS); playerReset(); score=0; updateScore(); });
 
     function togglePause(){ paused = !paused; document.getElementById('btnPause').innerText = paused ? 'Resume' : 'Pause'; }
 
+    // start
     playerReset(); updateScore(); update();
-
-    // High DPI fix
-    function fixDPI(){ const dpr = window.devicePixelRatio || 1; const w = COLS * BLOCK; const h = ROWS * BLOCK; canvas.width = w * dpr; canvas.height = h * dpr; canvas.style.width = w + 'px'; canvas.style.height = h + 'px'; ctx.setTransform(dpr,0,0,dpr,0,0); nctx.setTransform(dpr,0,0,dpr,0,0);}    
-    fixDPI(); window.addEventListener('resize', fixDPI);
   </script>
 </body>
 </html>
